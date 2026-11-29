@@ -97,7 +97,10 @@ import kotlinx.coroutines.withContext
 import com.example.evoke.ui.MemoriesContent
 import com.example.evoke.ui.MemoriesUiState
 import com.example.evoke.ui.projectviewmodel.MemoriesViewModel
-
+import androidx.compose.animation.fadeIn
+import kotlinx.coroutines.delay
+import com.example.evoke.utils.OnboardingManager
+import androidx.compose.runtime.produceState
 @SuppressLint("SuspiciousIndentation")
 @Composable
 fun AppNavigation(
@@ -204,6 +207,10 @@ fun AppNavigation(
         }
     }
 
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { AppDatabase.getDatabase(appContext) }
+    }
+
     LaunchedEffect(currentDestination) {
         onSplashScreenChanged(currentDestination == "splash")
     }
@@ -222,10 +229,19 @@ fun AppNavigation(
         else      -> NavTab.NONE
     }
 
+    var navBarHeldForSplash by remember { mutableStateOf(false) }
+    LaunchedEffect(navBarHeldForSplash) {
+        if (navBarHeldForSplash) {
+            delay(950)               // a bit longer than the 900ms slide
+            navBarHeldForSplash = false
+        }
+    }
+
     val showNavBar = currentDestination != "recorder"
             && currentDestination != "splash"
             && currentDestination != "addperson"
             && currentDestination != "detailpopup"
+            && !navBarHeldForSplash
 
     val deleteRecord = stringResource(R.string.delete_record)
     val editRecord = stringResource(R.string.edit_record)
@@ -254,11 +270,38 @@ fun AppNavigation(
                     slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Down, tween(900, easing = FastOutSlowInEasing))
                 }
             ) {
-                FigmaMotionApp(
-                    onContinueClick = {
-                        navController.navigate("addperson")
+                val isReturningUser by produceState<Boolean?>(initialValue = null) {
+                    value = withContext(Dispatchers.IO) {
+                        if (OnboardingManager.hasBeenSet(appContext)) {
+                            // Flag exists (true after Add, false after Erase): trust it.
+                            OnboardingManager.isRegistered(appContext)
+                        } else {
+                            // No flag yet (user registered before this update):
+                            // registered if at least 3 emergency contacts are saved.
+                            val savedCount = EmergencyContactRepository(AppDatabase.getDatabase(appContext))
+                                .getContacts()
+                                .count { it.phoneNo.isNotBlank() }
+                            val registered = savedCount >= 3
+                            if (registered) OnboardingManager.setRegistered(appContext, true)
+                            registered
+                        }
                     }
-                )
+                }
+
+                // The parent Box is already splash green, so nothing flashes while this resolves.
+                isReturningUser?.let { returning ->
+                    FigmaMotionApp(
+                        isReturningUser = returning,
+                        onContinueClick = { navController.navigate("addperson") },
+                        onReturningIntroFinished = {
+                            navBarHeldForSplash = true
+                            navController.navigate("home") {
+                                popUpTo("splash") { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
             }
             composable("addlocation") {
                 AddLocationContent(
@@ -526,6 +569,7 @@ fun AppNavigation(
                     // "Erase Data & Restart?" → clear the whole back stack and
                     // start again from the splash screen.
                     onButtonClick = {
+                        OnboardingManager.setRegistered(appContext, false)
                         navController.navigate("splash") {
                             popUpTo(navController.graph.id) { inclusive = true }
                             launchSingleTop = true
@@ -534,7 +578,19 @@ fun AppNavigation(
                 )
             }
 
-            composable("home") {
+            composable(
+                "home",
+                enterTransition = {
+                    if (initialState.destination.route == "splash") {
+                        slideIntoContainer(
+                            AnimatedContentTransitionScope.SlideDirection.Up,
+                            tween(900, easing = FastOutSlowInEasing)
+                        )
+                    } else {
+                        fadeIn(tween(700))
+                    }
+                }
+            ) {
                 HomeScreen(
                     onSettingsClick = {
                         navController.navigate("settings") { launchSingleTop = true }
@@ -578,6 +634,7 @@ fun AppNavigation(
                     onAdd = { _, _, emergencyContacts, _ ->
                         // Save the emergency contacts (used by Home > Emergency
                         // Call and Help > Send Message), then go Home.
+                        OnboardingManager.setRegistered(appContext, true) //after data is successfully saved only than should this be true
                         emergencyContactViewModel.replaceContacts(emergencyContacts) {
                             navController.navigate("home") {
                                 launchSingleTop = true

@@ -3,6 +3,7 @@ package com.example.evoke.ui.components
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -14,10 +15,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.example.evoke.ui.theme.AppTheme
-
+import kotlin.math.roundToInt
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 data class MeowBottomNavigationModel(
     val id   : Int,
     val icon : ImageVector,
@@ -69,14 +73,30 @@ fun MeowBottomNavigation(
         val selectedIndex = models.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
         val targetX       = w * (selectedIndex + 0.5f) / models.size
 
-        val animX by animateFloatAsState(
+        // Slower, softer glide: arrives in ~0.4s and settles in ~0.65s.
+// Lower stiffness = slower. Higher dampingRatio = less bounce (1f = none).
+        val glideSpec = if (hasAnimation) spring<Float>(
+            dampingRatio = 0.7f,
+            stiffness    = 80f
+        ) else snap<Float>()
+
+        // Keep the State object — do NOT use `by`, so we only read .value in draw/layout.
+        val animXState = animateFloatAsState(
             targetValue   = targetX,
-            animationSpec = if (hasAnimation) spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness    = Spring.StiffnessLow
-            ) else snap(),
+            animationSpec = glideSpec,
             label = "meowX"
         )
+
+        // Allocated once, not every frame.
+        val shadowPaint = remember {
+            androidx.compose.ui.graphics.Paint().apply {
+                asFrameworkPaint().apply {
+                    isAntiAlias = true
+                    color       = android.graphics.Color.TRANSPARENT
+                    setShadowLayer(20f, 0f, -8f, android.graphics.Color.argb(100, 0, 0, 0))
+                }
+            }
+        }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val bTop  = h * barTopFrac
@@ -85,7 +105,7 @@ fun MeowBottomNavigation(
             val nBot  = h * notchBotFrac
             val nHalf = w * notchHWFrac
             val cRad  = w * cornerRFrac
-            val cx    = animX
+            val cx    = animXState.value      // read in the draw phase only
 
             if (isNone) {
                 val barPath = Path().apply {
@@ -98,19 +118,7 @@ fun MeowBottomNavigation(
                     close()
                 }
 
-                drawIntoCanvas { canvas ->
-                    canvas.drawPath(
-                        barPath,
-                        androidx.compose.ui.graphics.Paint().apply {
-                            asFrameworkPaint().apply {
-                                isAntiAlias = true
-                                color       = android.graphics.Color.TRANSPARENT
-                                setShadowLayer(20f, 0f, -8f,
-                                    android.graphics.Color.argb(100, 0, 0, 0))
-                            }
-                        }
-                    )
-                }
+                drawIntoCanvas { it.drawPath(barPath, shadowPaint) }
                 drawPath(barPath, backgroundColor)
 
             } else {
@@ -130,19 +138,7 @@ fun MeowBottomNavigation(
                     close()
                 }
 
-                drawIntoCanvas { canvas ->
-                    canvas.drawPath(
-                        barWithNotch,
-                        androidx.compose.ui.graphics.Paint().apply {
-                            asFrameworkPaint().apply {
-                                isAntiAlias = true
-                                color       = android.graphics.Color.TRANSPARENT
-                                setShadowLayer(20f, 0f, -8f,
-                                    android.graphics.Color.argb(100, 0, 0, 0))
-                            }
-                        }
-                    )
-                }
+                drawIntoCanvas { it.drawPath(barWithNotch, shadowPaint) }
                 drawPath(barWithNotch, backgroundColor)
 
                 drawCircle(color = circleColor, radius = cR, center = Offset(cx, cY))
@@ -155,12 +151,9 @@ fun MeowBottomNavigation(
             val iconCXDp   = with(density) { (w * (index + 0.5f) / models.size).toDp() }
             val iconBarYDp = with(density) { (h * iconBarYFrac).toDp() }
 
-            val scale by animateFloatAsState(
+            val scaleState = animateFloatAsState(
                 targetValue   = if (isNone) 1f else if (isSelected) 0f else 1f,
-                animationSpec = if (hasAnimation) spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness    = Spring.StiffnessLow
-                ) else snap(),
+                animationSpec = glideSpec,
                 label = "scale$index"
             )
 
@@ -168,7 +161,11 @@ fun MeowBottomNavigation(
                 modifier         = Modifier
                     .offset(x = iconCXDp - 24.dp, y = iconBarYDp - 24.dp)
                     .size(48.dp)
-                    .clickable { onTabSelected(model) },
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onTabSelected(model) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -177,7 +174,11 @@ fun MeowBottomNavigation(
                     tint               = defaultIconColor,
                     modifier           = Modifier
                         .size(28.dp)
-                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .graphicsLayer {
+                            // read in the graphics-layer phase, no recomposition per frame
+                            scaleX = scaleState.value
+                            scaleY = scaleState.value
+                        }
                 )
             }
         }
@@ -185,14 +186,24 @@ fun MeowBottomNavigation(
         if (!isNone) {
             val selectedModel = models.find { it.id == selectedId }
             if (selectedModel != null) {
-                val bubbleCXDp = with(density) { animX.toDp() }
-                val bubbleYDp  = with(density) { (h * iconPopYFrac).toDp() }
+                val bubbleYPx  = h * iconPopYFrac
+                val halfIconPx = with(density) { 24.dp.toPx() }
 
                 Box(
-                    modifier         = Modifier
-                        .offset(x = bubbleCXDp - 24.dp, y = bubbleYDp - 24.dp)
+                    modifier = Modifier
+                        // lambda offset: read in the layout phase, not composition
+                        .offset {
+                            IntOffset(
+                                (animXState.value - halfIconPx).roundToInt(),
+                                (bubbleYPx - halfIconPx).roundToInt()
+                            )
+                        }
                         .size(48.dp)
-                        .clickable { onTabSelected(selectedModel) },
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onTabSelected(selectedModel) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

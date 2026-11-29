@@ -141,7 +141,9 @@ private const val TEXT_SHADOW_OFFSET_Y = 2
 // ─── Main composable ──────────────────────────────────────────────────────────
 @Composable
 fun FigmaMotionApp(
-    onContinueClick: () -> Unit = {}
+    isReturningUser: Boolean = false,
+    onContinueClick: () -> Unit = {},
+    onReturningIntroFinished: () -> Unit = {}
 ) {
     var introPlayed by rememberSaveable { mutableStateOf(false) }
     var current by remember { mutableStateOf(if (introPlayed) Screen.Loading4 else Screen.Loading3) }
@@ -178,8 +180,16 @@ fun FigmaMotionApp(
                 }
             }
 
-            riseContent.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
-            introPlayed = true   // ← mark done so it never replays
+            if (isReturningUser) {
+                // No language block: hold on logo + text briefly, then navigate.
+                // The splash's exitTransition slides this whole screen up while Home slides in.
+                introPlayed = true
+                delay(700)
+                onReturningIntroFinished()
+            } else {
+                riseContent.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+                introPlayed = true
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -229,18 +239,21 @@ fun FigmaMotionApp(
 
                             val whiteFillP = ((p - 0.72f) / 0.18f).coerceIn(0f, 1f)
                             if (whiteFillP > 0f) {
-                                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = whiteFillP)))
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .background(Color.White.copy(alpha = whiteFillP))
+                                )
                             }
 
-                            val contentTop    = (screenHeight * 0.25f) + centerRise.dp
-                            val headingTop    = (screenHeight * 0.54f) + centerRise.dp
+                            val contentTop = (screenHeight * 0.25f) + centerRise.dp
+                            val headingTop = (screenHeight * 0.54f) + centerRise.dp
                             val subheadingTop = (screenHeight * 0.63f) + centerRise.dp
 
                             Icon(
-                                painter            = painterResource(id = R.drawable.main_image),
+                                painter = painterResource(id = R.drawable.main_image),
                                 contentDescription = null,
-                                tint               = Color.Unspecified,
-                                modifier           = Modifier
+                                tint = Color.Unspecified,
+                                modifier = Modifier
                                     .align(Alignment.TopCenter)
                                     .offset(y = contentTop)
                                     .size((280 * scale).dp, (240 * scale).dp)
@@ -264,8 +277,8 @@ fun FigmaMotionApp(
                                     .graphicsLayer {
                                         compositingStrategy = CompositingStrategy.Offscreen
                                         renderEffect = BlurEffect(
-                                            radiusX       = TEXT_SHADOW_BLUR_X,
-                                            radiusY       = TEXT_SHADOW_BLUR_Y,
+                                            radiusX = TEXT_SHADOW_BLUR_X,
+                                            radiusY = TEXT_SHADOW_BLUR_Y,
                                             edgeTreatment = TileMode.Decal
                                         )
                                     },
@@ -278,7 +291,10 @@ fun FigmaMotionApp(
                                 fontFamily = BaumansFont,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .offset(x = ((1f - contentReveal.value) * -220f).dp, y = headingTop)
+                                    .offset(
+                                        x = ((1f - contentReveal.value) * -220f).dp,
+                                        y = headingTop
+                                    )
                                     .alpha(contentReveal.value),
                             )
 
@@ -286,25 +302,30 @@ fun FigmaMotionApp(
                                 "helps you remember",
                                 color = Color(0xFFFFCD38),
                                 style = TextStyle(fontSize = 37.sp),
-                                fontFamily =  PompiereFont,
+                                fontFamily = PompiereFont,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .offset(x = ((1f - contentReveal.value) * -260f).dp, y = subheadingTop)
+                                    .offset(
+                                        x = ((1f - contentReveal.value) * -260f).dp,
+                                        y = subheadingTop
+                                    )
                                     .alpha(contentReveal.value),
                             )
                         }
 
-                        // Language block — always slides with the parent Box
+                        if (!isReturningUser) {
+                            // Language block — always slides with the parent Box
                         BottomLanguageBlockWithShadow(
                             titleReveal = riseContent.value,
-                            scale       = scale,
-                            modifier    = Modifier
+                            scale = scale,
+                            modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .offset(y = (140f * scale * (1f - riseContent.value)).dp)
                                 .alpha(riseContent.value),
-                            onContinue  = { onContinueClick() }   // ← just calls the callback now
+                            onContinue = { onContinueClick() }   // ← just calls the callback now
 
                         )
+                        }
                     }
                 }
             }

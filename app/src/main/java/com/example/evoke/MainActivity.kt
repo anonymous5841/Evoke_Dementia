@@ -48,7 +48,14 @@ import com.example.evoke.database.viewmodel.AppViewModelFactory
 import com.example.evoke.utils.ThemeManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
 
@@ -188,77 +195,75 @@ Cleanup must not run again when the Activity is recreated, for example on screen
                 AppTheme(
                     isBlue = isBlueTheme
                 ) {
+                    val splashGreen = Color(0xFF3E634F)
+                    val themeBarColor = AppTheme.colors.headerBg
 
-                    val barColor = if (isSplashScreen) {
-                        Color(0xFF3E634F)
-                    } else {
-                        AppTheme.colors.headerBg
+// True for the ~900ms slide that follows leaving the splash.
+                    var previousSplash by remember { mutableStateOf(isSplashScreen) }
+                    var leavingSplash by remember { mutableStateOf(false) }
+                    LaunchedEffect(isSplashScreen) {
+                        if (previousSplash && !isSplashScreen) {
+                            leavingSplash = true
+                            try { delay(900) } finally { leavingSplash = false }
+                        }
+                        previousSplash = isSplashScreen
                     }
-                    val useDarkIcons =
-                        barColor.luminance() > 0.5f
+
+// Status bar stays green until the incoming screen reaches the top,
+// then switches to the theme colour (no visible change in the green theme).
+                    val statusBarColor by animateColorAsState(
+                        targetValue = if (isSplashScreen || leavingSplash) splashGreen else themeBarColor,
+                        animationSpec = tween(200),
+                        label = "statusBarColor"
+                    )
+                    val navBarColor = if (isSplashScreen) splashGreen else themeBarColor
 
                     SideEffect {
-
-                        val window =
-                            (view.context as Activity).window
-
-                        WindowInsetsControllerCompat(
-                            window,
-                            view
-                        ).apply {
-
-                            isAppearanceLightStatusBars =
-                                useDarkIcons
-
-                            isAppearanceLightNavigationBars =
-                                useDarkIcons
+                        val window = (view.context as Activity).window
+                        WindowInsetsControllerCompat(window, view).apply {
+                            isAppearanceLightStatusBars = statusBarColor.luminance() > 0.5f
+                            isAppearanceLightNavigationBars = navBarColor.luminance() > 0.5f
                         }
-
                         if (android.os.Build.VERSION.SDK_INT >= 29) {
-
-                            window.isNavigationBarContrastEnforced =
-                                false
+                            window.isNavigationBarContrastEnforced = false
                         }
                     }
 
-                    /*
-                     * KEEP THIS.
-                     *
-                     * This is what gives your screenshot the
-                     * green/blue status and navigation bar areas.
-                     */
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(barColor)
+                            .background(statusBarColor)
                     ) {
-
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .windowInsetsPadding(
-                                    WindowInsets.statusBars
-                                )
+                                .windowInsetsPadding(WindowInsets.statusBars)
                                 .clipToBounds()
                         ) {
-
                             PhoneOnlyGate {
-
                                 AppNavigation(
                                     isBlueTheme = isBlueTheme,
                                     onThemeToggle = {
                                         isBlueTheme = it
-
                                         ThemeManager.saveTheme(
                                             context,
                                             if (it) ThemeManager.BLUE else ThemeManager.GREEN
                                         )
                                     },
-                                    onSplashScreenChanged = {
-                                        isSplashScreen = it
-                                    }
+                                    onSplashScreenChanged = { isSplashScreen = it }
                                 )
                             }
+                        }
+
+                        // While the new screen is being dragged up: system nav bar area = theme colour
+                        if (leavingSplash) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                                    .background(themeBarColor)
+                            )
                         }
                     }
                 }
