@@ -14,6 +14,7 @@
     <string name="change_app_theme">Change app Theme</string>
     <string name="backup_data_on_cloud">Back up data on cloud</string>
     <string name="recover_data_from_cloud">Recover data from cloud</string>
+    <string name="pending_conversations">Waiting Conversations</string>
     <string name="delete_app_data_completely">Completely delete app data</string>
     <string name="location_required">Location *</string>
     <string name="open_location_in_map">Open location in map</string>
@@ -386,5 +387,36 @@
     <string name="register_no_face">No face photo found. Please take the photo again.</string>
     <string name="register_need_location_or_conversation">Please add the location or record a conversation before saving.</string>
     <string name="register_failed">Could not save this person: %1$s</string>
+
+    <!-- [MEMORIES SCREEN] -->
+
+    <string name="memories_time_to_save">Time to save memories</string>
+    <string name="memories_saving">Saving your memories…</string>
+    <string name="memories_keep_app_open">Keep the app open</string>
+    <string name="memories_all_saved">All saved</string>
+    <string name="memories_shelf_clear">Your shelf is clear</string>
+    <string name="memories_shelf_full">The shelf is full</string>
+    <string name="memories_make_room">Let\'s make room for new memories</string>
+    <string name="memories_offline_title">We\'ll save these when the internet is back</string>
+    <string name="memories_offline_sub">Your memories are safe in their jars</string>
+
+    <string name="memories_clear_shelf">Clear my shelf</string>
+    <string name="memories_clearing">Clearing your shelf</string>
+    <string name="memories_waiting_internet">Waiting for internet</string>
+
+    <string name="memories_note_online">Internet is on · takes a few minutes</string>
+    <string name="memories_note_offline">Internet is off · saving resumes when it is back</string>
+    <string name="memories_note_saved">Saved to your memory book</string>
+
+    <string name="memories_scene_description">A shelf of jars holding fireflies above an open book</string>
+
+    <plurals name="memories_jars_waiting">
+        <item quantity="one">%d jar is waiting</item>
+        <item quantity="other">%d jars are waiting</item>
+    </plurals>
+    <plurals name="memories_empty_jars">
+        <item quantity="one">%d empty jar, room to record more</item>
+        <item quantity="other">%d empty jars, room to record more</item>
+    </plurals>
 
 </resources>

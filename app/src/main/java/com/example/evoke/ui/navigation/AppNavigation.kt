@@ -81,10 +81,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.evoke.nllb.NLLBTranslator
 import com.example.evoke.tts.AudioPlayer
 import com.example.evoke.tts.TtsApi
 import com.example.evoke.tts.TtsLanguage
+import com.example.evoke.ui.MemoriesScreen
 import com.example.evoke.ui.components.isUrduSelected
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +94,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.example.evoke.ui.MemoriesContent
+import com.example.evoke.ui.MemoriesUiState
+import com.example.evoke.ui.projectviewmodel.MemoriesViewModel
 
 @SuppressLint("SuspiciousIndentation")
 @Composable
@@ -733,7 +738,34 @@ fun AppNavigation(
                 )
             }
 
+
+            composable("WaitingConversation") {
+                val context = LocalContext.current
+                val vm: MemoriesViewModel = viewModel(
+                    factory = AppViewModelFactory(AppDatabase.getDatabase(context), context)
+                )
+                MemoriesScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() }
+                ) }
+
+
             composable("settings") {
+                val context = LocalContext.current
+
+                // 1. Get the ViewModel (the same kind you use for the memories screen)
+                val memoriesVm: MemoriesViewModel = viewModel(
+                    factory = AppViewModelFactory(AppDatabase.getDatabase(context), context)
+                )
+
+                // 2. Watch its state so the badge updates when the number changes
+                val memoriesState by memoriesVm.state.collectAsStateWithLifecycle()
+
+                // 3. Re-read the count from the database each time Settings opens
+                LaunchedEffect(Unit) { memoriesVm.refresh() }
+
+                // 4. Your existing SettingsContent call: keep everything it already has,
+                //    and add the pendingCount line
                 SettingsContent(
                     onBack = {
                         navController.popBackStack()
@@ -747,7 +779,12 @@ fun AppNavigation(
                     isBlueTheme = isBlueTheme,
                     onThemeToggle = onThemeToggle,
                     onCloudBackup = {
-                        navController.navigate("CloudBackup")                    }
+                        navController.navigate("CloudBackup")
+                    },
+                    pendingCount = memoriesState.pendingCount,
+                    onPendingConversations = {
+                        navController.navigate("WaitingConversation")
+                                             },
                 )
             }
             composable("language") {

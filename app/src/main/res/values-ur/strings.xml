@@ -16,6 +16,7 @@
     <string name="change_app_theme">ایپ تھیم کو تبدیل کریں</string>
     <string name="backup_data_on_cloud">کلاؤڈ پر ڈیٹا کا بیک اپ کریں</string>
     <string name="recover_data_from_cloud">کلاؤڈ سے ڈیٹا بازیافت کریں</string>
+    <string name="pending_conversations">منتظر گفتگوئیں</string>
     <string name="delete_app_data_completely">ایپ کا ڈیٹا مکمل طور پر حذف کریں</string>
     <string name="add_location_header">جگہ درج کریں</string>
     <string name="add">شامل کریں</string>
@@ -385,4 +386,34 @@
     <string name="register_need_location_or_conversation">محفوظ کرنے سے پہلے براہ کرم مقام شامل کریں یا گفتگو ریکارڈ کریں۔</string>
     <string name="register_failed">اس شخص کو محفوظ نہیں کیا جا سکا: %1$s</string>
 
+    <!-- [MEMORIES SCREEN] -->
+
+    <string name="memories_time_to_save">یادیں محفوظ کرنے کا وقت</string>
+    <string name="memories_saving">آپ کی یادیں محفوظ کی جا رہی ہیں…</string>
+    <string name="memories_keep_app_open">ایپ کھلی رکھیں</string>
+    <string name="memories_all_saved">سب محفوظ ہو گیا</string>
+    <string name="memories_shelf_clear">آپ کی شیلف خالی ہے</string>
+    <string name="memories_shelf_full">شیلف بھر گئی ہے</string>
+    <string name="memories_make_room">نئی یادوں کے لیے جگہ بنائیں</string>
+    <string name="memories_offline_title">انٹرنیٹ واپس آنے پر ہم انہیں محفوظ کر لیں گے</string>
+    <string name="memories_offline_sub">آپ کی یادیں مرتبانوں میں محفوظ ہیں</string>
+
+    <string name="memories_clear_shelf">شیلف خالی کریں</string>
+    <string name="memories_clearing">شیلف خالی ہو رہی ہے</string>
+    <string name="memories_waiting_internet">انٹرنیٹ کا انتظار ہے</string>
+
+    <string name="memories_note_online">انٹرنیٹ آن ہے · چند منٹ لگیں گے</string>
+    <string name="memories_note_offline">انٹرنیٹ بند ہے · واپس آنے پر محفوظ کرنا دوبارہ شروع ہوگا</string>
+    <string name="memories_note_saved">آپ کی یادوں کی کتاب میں محفوظ ہو گیا</string>
+
+    <string name="memories_scene_description">کتاب کے اوپر شیلف پر رکھے مرتبان جن میں جگنو ہیں</string>
+
+    <plurals name="memories_jars_waiting">
+        <item quantity="one">%d مرتبان انتظار میں ہے</item>
+        <item quantity="other">%d مرتبان انتظار میں ہیں</item>
+    </plurals>
+    <plurals name="memories_empty_jars">
+        <item quantity="one">%d خالی مرتبان، مزید یادیں ریکارڈ کرنے کی گنجائش</item>
+        <item quantity="other">%d خالی مرتبان، مزید یادیں ریکارڈ کرنے کی گنجائش</item>
+    </plurals>
 </resources>

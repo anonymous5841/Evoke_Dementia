@@ -1,0 +1,50 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="31dp"
+    android:viewportWidth="1006"
+    android:viewportHeight="824">
+
+    <group
+        android:translateX="-198"
+        android:translateY="-170">
+
+        <!-- Microphone stand and base -->
+        <path
+            android:fillColor="#00324E"
+            android:pathData="M427,419 L415,432 L411,444 L411,507 L413,527 L420,560 L432,594 L443,617 L461,646 L499,690 L524,711 L552,730 L581,745 L607,755 L664,769 L664,864 L652,866 L549,865 L534,868 L521,878 L516,887 L515,904 L520,915 L528,923 L539,928 L799,928 L779,898 L766,866 L738,864 L738,768 L761,763 L764,748 L778,712 L802,674 L768,687 L737,694 L706,697 L682,696 L634,686 L616,679 L580,659 L557,641 L537,621 L525,606 L505,573 L492,539 L485,503 L485,446 L481,432 L470,420 L455,414 L439,414 Z"/>
+
+        <!-- Right side of microphone stand -->
+        <path
+            android:fillColor="#00324E"
+            android:pathData="M971,417 L962,414 L945,414 L933,419 L922,430 L917,444 L917,503 L910,538 L892,582 L865,621 L890,610 L921,601 L968,596 L982,558 L990,513 L990,442 L983,427 Z"/>
+
+        <!-- Microphone body -->
+        <path
+            android:fillColor="#00324E"
+            android:pathData="M692,176 L668,179 L644,186 L624,195 L605,207 L574,237 L553,271 L545,293 L540,320 L540,518 L546,548 L559,578 L572,598 L600,626 L619,639 L654,654 L684,660 L718,660 L762,649 L786,637 L802,626 L832,595 L849,566 L857,544 L862,515 L862,322 L856,291 L843,260 L830,240 L809,217 L781,197 L755,185 L728,178 Z"/>
+
+        <!-- Left audio waves -->
+        <path
+            android:fillColor="#5891B5"
+            android:pathData="M339,288 L329,290 L318,296 L310,306 L307,314 L307,533 L315,548 L324,555 L333,558 L348,558 L365,548 L373,532 L373,314 L369,304 L361,295 L352,290 Z"/>
+
+        <path
+            android:fillColor="#5891B5"
+            android:pathData="M232,352 L222,355 L212,362 L204,377 L204,484 L208,494 L216,503 L228,509 L241,510 L259,502 L269,487 L270,380 L267,370 L257,358 L247,353 Z"/>
+
+        <!-- Right audio waves -->
+        <path
+            android:fillColor="#5891B5"
+            android:pathData="M1053,289 L1042,294 L1034,302 L1028,317 L1028,529 L1032,542 L1041,552 L1054,558 L1068,558 L1077,555 L1088,546 L1095,528 L1095,319 L1091,305 L1082,295 L1069,289 Z"/>
+
+        <path
+            android:fillColor="#5891B5"
+            android:pathData="M1159,352 L1143,359 L1136,367 L1131,380 L1131,482 L1136,495 L1142,502 L1155,509 L1168,510 L1184,504 L1192,496 L1197,484 L1198,386 L1196,373 L1188,361 L1174,353 Z"/>
+
+        <!-- Clock badge with transparent clock hands -->
+        <path
+            android:fillColor="#00324E"
+            android:fillType="evenOdd"
+            android:pathData="M960,616 L922,621 L889,632 L857,650 L830,673 L804,707 L789,738 L779,774 L777,816 L781,844 L791,875 L811,910 L839,941 L863,959 L894,975 L935,986 L974,988 L1011,983 L1045,971 L1076,953 L1108,924 L1131,891 L1147,852 L1153,821 L1153,786 L1148,756 L1129,710 L1110,683 L1087,660 L1058,640 L1027,626 L1000,619 Z M955,685 L961,683 L973,684 L984,693 L986,698 L987,785 L1064,833 L1068,841 L1068,850 L1066,856 L1059,864 L1052,867 L1042,867 L1033,863 L956,816 L948,808 L945,801 L944,708 L946,695 Z"/>
+    </group>
+</vector>

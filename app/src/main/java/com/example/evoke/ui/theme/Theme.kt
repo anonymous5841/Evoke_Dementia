@@ -140,6 +140,8 @@ data class AppColors(
     val voiceS2E1B           : Color,
     val voiceS2E2T           : Color,
     val voiceS2E2B           : Color,
+    val scarfStripe          : Color,   // second scarf stripe (character loader)
+    val pendingIcon          : Int,
 )
 
 
@@ -186,7 +188,9 @@ val GreenAppColors = AppColors(
     voiceS2E1T           = Color(0xFF34FF22),
     voiceS2E1B           = Color(0xFFF2F20B),
     voiceS2E2T           = Color(0xFF3CFF0B),
-    voiceS2E2B           = Color(0xFFF7FF01)
+    voiceS2E2B           = Color(0xFFF7FF01),
+    scarfStripe          = Color(0xFF5E856D),   // mid-dark sage, between DarkGreen and staticwave
+    pendingIcon          = R.drawable.memories_icon_green
 )
 
 // ── Blue values ───────────────────────────────────────────────────────────────
@@ -232,7 +236,9 @@ val BlueAppColors = AppColors(
     voiceS2E1T           = Color(0xFF2D22FF),
     voiceS2E1B           = Color(0xFFFF9838),
     voiceS2E2T           = Color(0xFF0B44FF),
-    voiceS2E2B           = Color(0xFF01E1FF)
+    voiceS2E2B           = Color(0xFF01E1FF),
+    scarfStripe          = BlueToggle,          // 5891B5, same as before
+    pendingIcon          = R.drawable.memories_icon_blue
 )
 
 

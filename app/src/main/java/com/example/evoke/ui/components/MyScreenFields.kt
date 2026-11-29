@@ -425,6 +425,8 @@ fun SettingsRow(
     label: String,
     iconRes: Int,
     iconSize: Dp = 24.dp,
+    badgeCount: Int? = null,
+    tintIcon: Boolean = true,
     onClick: () -> Unit
 ) {
 
@@ -588,10 +590,31 @@ fun SettingsRow(
                         ContentScale.Fit,
 
                     colorFilter =
-                        ColorFilter.tint(
-                            appColors.backButton
-                        )
+                        if (tintIcon) ColorFilter.tint(appColors.backButton)
+                        else null
                 )
+
+                // Badge – only displayed when a count is provided and greater than 0
+                if (badgeCount != null && badgeCount > 0) {
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .background(
+                                color = if (badgeCount >= 5) Color.Red else appColors.backButton,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = badgeCount.toString(),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
     }

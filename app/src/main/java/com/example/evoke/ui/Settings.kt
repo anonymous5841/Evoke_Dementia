@@ -49,7 +49,9 @@ fun SettingsContent(
     isBlueTheme: Boolean,
     onThemeToggle: (Boolean) -> Unit,
     onEraseClick: () -> Unit = {},
-    onCloudBackup: () -> Unit
+    onCloudBackup: () -> Unit,
+    pendingCount: Int = 0,
+    onPendingConversations: () -> Unit
 ) {
 
     val appColors = AppTheme.colors
@@ -112,13 +114,32 @@ fun SettingsContent(
                 ) {
 
                     /*
+                     * Waiting conversations
+                     */
+
+                    SettingsRow(
+                        label = stringResource(R.string.pending_conversations),
+                        iconRes = appColors.pendingIcon,   // jar or book icon
+                        iconSize = 39.dp,
+                        tintIcon = false,
+                        badgeCount = pendingCount,          // new optional param, shown as a small bubble when > 0
+                        onClick = onPendingConversations
+                    )
+
+                    Spacer(
+                        modifier = Modifier.height(
+                            backupLanguageSpacing
+                        )
+                    )
+
+                    /*
                      * CLOUD BACKUP
                      */
 
                     SettingsRow(
                         label = stringResource(R.string.cloud_backup),
                         iconRes = R.drawable.ic_backup,
-                        iconSize = 38.dp,
+                        iconSize = 39.dp,
                         onClick = onCloudBackup
                     )
 
@@ -292,7 +313,8 @@ private fun SettingsPreview() {
             onSelectLanguage = {},
             isBlueTheme = isBlue,
             onThemeToggle = { isBlue = it },
-            onCloudBackup = {}
+            onCloudBackup = {},
+            onPendingConversations = {},
         )
     }
 }

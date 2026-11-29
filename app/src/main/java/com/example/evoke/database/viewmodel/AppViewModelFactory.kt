@@ -11,6 +11,7 @@ import com.example.evoke.database.repository.RecognitionRepository
 import com.example.evoke.database.repository.UserRepository
 import com.example.evoke.storage.AudioStorage
 import com.example.evoke.storage.PersonImageStorage
+import com.example.evoke.ui.projectviewmodel.MemoriesViewModel
 
 class AppViewModelFactory(
     private val db: AppDatabase,
@@ -85,7 +86,10 @@ class AppViewModelFactory(
                 RecognitionViewModel(
                     recognitionRepository
                 )
-
+            modelClass.isAssignableFrom(
+                MemoriesViewModel::class.java
+            ) ->
+                MemoriesViewModel(recognitionRepository)
             else ->
                 throw IllegalArgumentException(
                     "Unknown ViewModel class: ${modelClass.name}"
