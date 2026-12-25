@@ -64,6 +64,9 @@ class BackupPackageManager(
      *
      * The unencrypted ZIP exists only temporarily and is deleted.
      */
+    /**
+     * Manual backup: backup.enc + metadata.json (needs the password).
+     */
     fun createBackup(
         password: CharArray
     ): File {
@@ -71,6 +74,21 @@ class BackupPackageManager(
         require(password.isNotEmpty()) {
             "Backup password cannot be empty."
         }
+
+        return buildPackage(password)
+    }
+
+    /**
+     * Automatic backup: backup.enc only. The metadata already in Drive
+     * stays valid as long as the local BackupKey / DatabaseKey are unchanged.
+     * The caller must check that before uploading.
+     */
+    fun createEncryptedBackupOnly(): File =
+        buildPackage(password = null)
+
+    private fun buildPackage(
+        password: CharArray?
+    ): File {
 
         val packageDirectory =
             File(
@@ -150,82 +168,34 @@ class BackupPackageManager(
                 )
 
                 // -----------------------------------------------------
-                // 5. Create cryptographic metadata.
-                //
-                // This contains:
-                // - Argon2 parameters
-                // - wrapped BackupKey
-                // - encrypted DatabaseKey
-                // - IVs
+                // 5. Manual backups only: create metadata.json.
+                //    Automatic backups skip it (password == null) and
+                //    reuse the metadata already stored in Drive.
                 // -----------------------------------------------------
 
-                val metadata =
-                    metadataManager.createMetadata(
-                        password
+                if (password != null) {
+
+                    val metadata =
+                        metadataManager.createMetadata(password)
+
+                    val metadataJson =
+                        JSONObject().apply {
+                            put("formatVersion", metadata.formatVersion)
+                            put("kdfVersion", metadata.kdfVersion)
+                            put("salt", metadata.salt)
+                            put("memoryKb", metadata.memoryKb)
+                            put("iterations", metadata.iterations)
+                            put("parallelism", metadata.parallelism)
+                            put("wrappedBackupKey", metadata.wrappedBackupKey)
+                            put("backupKeyIv", metadata.backupKeyIv)
+                            put("encryptedDatabaseKey", metadata.encryptedDatabaseKey)
+                            put("databaseKeyIv", metadata.databaseKeyIv)
+                        }
+
+                    metadataFile.writeText(
+                        metadataJson.toString()
                     )
-
-                // -----------------------------------------------------
-                // 6. Convert metadata to JSON.
-                // -----------------------------------------------------
-
-                val metadataJson =
-                    JSONObject().apply {
-
-                        put(
-                            "formatVersion",
-                            metadata.formatVersion
-                        )
-
-                        put(
-                            "kdfVersion",
-                            metadata.kdfVersion
-                        )
-
-                        put(
-                            "salt",
-                            metadata.salt
-                        )
-
-                        put(
-                            "memoryKb",
-                            metadata.memoryKb
-                        )
-
-                        put(
-                            "iterations",
-                            metadata.iterations
-                        )
-
-                        put(
-                            "parallelism",
-                            metadata.parallelism
-                        )
-
-                        put(
-                            "wrappedBackupKey",
-                            metadata.wrappedBackupKey
-                        )
-
-                        put(
-                            "backupKeyIv",
-                            metadata.backupKeyIv
-                        )
-
-                        put(
-                            "encryptedDatabaseKey",
-                            metadata.encryptedDatabaseKey
-                        )
-
-                        put(
-                            "databaseKeyIv",
-                            metadata.databaseKeyIv
-                        )
-                    }
-
-                metadataFile.writeText(
-                    metadataJson.toString()
-                )
-
+                }
                 // -----------------------------------------------------
                 // 7. Delete the unencrypted ZIP.
                 //
@@ -255,10 +225,10 @@ class BackupPackageManager(
                 "Encrypted backup was not created."
             }
 
-            require(
-                metadataFile.exists()
-            ) {
-                "Backup metadata was not created."
+            if (password != null) {
+                require(metadataFile.exists()) {
+                    "Backup metadata was not created."
+                }
             }
 
             require(

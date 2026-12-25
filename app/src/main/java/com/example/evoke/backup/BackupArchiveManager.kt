@@ -21,36 +21,19 @@ class BackupArchiveManager(
         private const val PEOPLE_DIRECTORY = "people"
         private const val PEOPLE_ENTRY = "people/"
 
-        private const val AUDIO_DIRECTORY = "audio"
-        private const val AUDIO_ENTRY = "audio/"
-
         private const val BUFFER_SIZE = 8192
 
         // Suffixes for the staged copy and the previous copy during a restore.
         private const val STAGED_SUFFIX = ".restore_new"
         private const val OLD_SUFFIX = ".restore_old"
 
-        // UUID filenames with any optional alphanumeric extension.
-        private val AUDIO_FILE_NAME_REGEX = Regex(
-            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(\\.[A-Za-z0-9]+)?"
-        )
     }
 
     private val databaseFile: File
         get() = context.getDatabasePath(DATABASE_FILE_NAME)
 
-    // A stored audio file: UUID name, optional extension, never a temp file.
-    private fun isStoredAudioName(name: String): Boolean {
-        return AUDIO_FILE_NAME_REGEX.matches(name) &&
-                !name.endsWith(".tmp", ignoreCase = true) &&
-                !name.endsWith(".part", ignoreCase = true)
-    }
-
     private val peopleDirectory: File
         get() = File(context.filesDir, PEOPLE_DIRECTORY)
-
-    private val audioDirectory: File
-        get() = File(context.filesDir, AUDIO_DIRECTORY)
 
     fun hasLocalBackupData(): Boolean {
 
@@ -60,10 +43,7 @@ class BackupArchiveManager(
         val peopleImagesExist =
             peopleDirectory.listFiles()?.any { it.isFile } == true
 
-        val audioFilesExist =
-            audioDirectory.listFiles()?.any { it.isFile } == true
-
-        return databaseExists || peopleImagesExist || audioFilesExist
+        return databaseExists || peopleImagesExist
     }
 
     /**
@@ -73,15 +53,7 @@ class BackupArchiveManager(
      *
      * people/
      *     person_1.jpg
-     *     person_2.png
-     *
-     * audio/
-     *     <UUID>.m4a
-     *     <UUID>.wav
-     *     <UUID>.mp3
-     *
-     * Audio extensions are preserved.
-     * Temporary audio files are excluded.
+     *     person_2.jpg
      *
      * The resulting ZIP is NOT encrypted here.
      * BackupEncryptionManager handles encryption separately.
@@ -107,6 +79,9 @@ class BackupArchiveManager(
                 zipOutputStream = zipOutputStream
             )
 
+            // JPEGs are already compressed: store them without deflating.
+            zipOutputStream.setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+
             // Add people directory.
             if (peopleDirectory.exists()) {
 
@@ -128,35 +103,6 @@ class BackupArchiveManager(
                         addFileToZip(
                             file = imageFile,
                             zipPath = "$PEOPLE_ENTRY${imageFile.name}",
-                            zipOutputStream = zipOutputStream
-                        )
-                    }
-            }
-
-            // Add audio directory and valid stored audio files.
-            if (audioDirectory.exists()) {
-
-                zipOutputStream.putNextEntry(
-                    ZipEntry(AUDIO_ENTRY)
-                )
-
-                zipOutputStream.closeEntry()
-
-                val audioFiles = audioDirectory.listFiles()
-                    ?: throw IllegalStateException(
-                        "Unable to read audio directory."
-                    )
-
-                audioFiles
-                    .filter {
-                        it.isFile &&
-                                isStoredAudioName(it.name)
-                    }
-                    .forEach { audioFile ->
-
-                        addFileToZip(
-                            file = audioFile,
-                            zipPath = "$AUDIO_ENTRY${audioFile.name}",
                             zipOutputStream = zipOutputStream
                         )
                     }
@@ -282,7 +228,7 @@ class BackupArchiveManager(
      * Swaps a successfully extracted backup into place so that it can be
      * undone.
      *
-     * 1. The new database, people/ and audio/ are first copied next to the
+     * 1. The new database, and people/ are first copied next to the
      *    live locations ("*.restore_new"). If that fails, nothing live has
      *    been touched.
      * 2. The live data is then renamed to "*.restore_old" and the staged
@@ -304,8 +250,6 @@ class BackupArchiveManager(
         val extractedPeople =
             File(extractedDirectory, PEOPLE_DIRECTORY)
 
-        val extractedAudio =
-            File(extractedDirectory, AUDIO_DIRECTORY)
 
         require(extractedDatabase.exists()) {
             "Extracted backup database is missing."
@@ -331,17 +275,15 @@ class BackupArchiveManager(
         val stagedPeople =
             File(context.filesDir, PEOPLE_DIRECTORY + STAGED_SUFFIX)
 
-        val stagedAudio =
-            File(context.filesDir, AUDIO_DIRECTORY + STAGED_SUFFIX)
 
         val stagedCopies =
-            listOf(stagedDatabase, stagedPeople, stagedAudio)
+            listOf(stagedDatabase, stagedPeople)
 
         fun oldCopyOf(file: File): File =
             File(file.parentFile, file.name + OLD_SUFFIX)
 
         val oldCopies =
-            listOf(databaseFile, peopleDirectory, audioDirectory)
+            listOf(databaseFile, peopleDirectory)
                 .map { oldCopyOf(it) } +
                     sidecars.map { oldCopyOf(it) }
 
@@ -364,17 +306,6 @@ class BackupArchiveManager(
                     )
                 ) {
                     "Unable to stage restored people images."
-                }
-            }
-
-            if (extractedAudio.exists()) {
-                check(
-                    extractedAudio.copyRecursively(
-                        target = stagedAudio,
-                        overwrite = true
-                    )
-                ) {
-                    "Unable to stage restored audio."
                 }
             }
 
@@ -422,8 +353,6 @@ class BackupArchiveManager(
 
             replace(databaseFile, stagedDatabase)
             replace(peopleDirectory, stagedPeople)
-            replace(audioDirectory, stagedAudio)
-
         } catch (exception: Exception) {
 
             undoActions.asReversed().forEach { runCatching(it) }
@@ -489,7 +418,7 @@ class BackupArchiveManager(
     /**
      * Prevents ZIP path traversal attacks.
      *
-     * Only the database and direct files inside people/ and audio/
+     * Only the database and direct files inside people/
      * are accepted.
      */
     private fun validateZipEntry(
@@ -529,23 +458,10 @@ class BackupArchiveManager(
                     name.removePrefix(PEOPLE_ENTRY).isNotBlank() &&
                     !name.removePrefix(PEOPLE_ENTRY).contains("/")
 
-        val isAudioDirectory =
-            entry.isDirectory && name == AUDIO_ENTRY
-
-        val audioFileName =
-            name.removePrefix(AUDIO_ENTRY)
-
-        val isAudioFile =
-            !entry.isDirectory &&
-                    name.startsWith(AUDIO_ENTRY) &&
-                    isStoredAudioName(audioFileName)
-
         require(
             isDatabaseEntry ||
                     isPeopleDirectory ||
-                    isPeopleFile ||
-                    isAudioDirectory ||
-                    isAudioFile
+                    isPeopleFile
         ) {
             "Unexpected file in backup: $name"
         }
@@ -593,37 +509,6 @@ class BackupArchiveManager(
             peopleFiles.forEach { file ->
                 require(file.isFile) {
                     "Invalid file inside people directory."
-                }
-            }
-        }
-
-        val extractedAudioDirectory = File(
-            directory,
-            AUDIO_DIRECTORY
-        )
-
-        if (extractedAudioDirectory.exists()) {
-
-            require(extractedAudioDirectory.isDirectory) {
-                "Invalid audio directory."
-            }
-
-            val audioFiles =
-                extractedAudioDirectory.listFiles()
-                    ?: throw IllegalStateException(
-                        "Unable to read extracted audio directory."
-                    )
-
-            audioFiles.forEach { file ->
-
-                require(file.isFile) {
-                    "Invalid file inside audio directory."
-                }
-
-                require(
-                    isStoredAudioName(file.name)
-                ) {
-                    "Unexpected file inside audio directory."
                 }
             }
         }

@@ -659,6 +659,31 @@ class GoogleDriveBackupManager {
         // Treat even a partially existing backup as an existing backup.
         backupFileId != null || metadataFileId != null
     }
+
+    /** True if evoke_backup_metadata.json is still in Drive. */
+    suspend fun hasMetadata(accessToken: String): Boolean =
+        withContext(Dispatchers.IO) {
+            findFile(accessToken, METADATA_FILE_NAME) != null
+        }
+
+    /**
+     * Automatic backups: replaces only evoke_backup.enc.
+     * Throws on failure, so the caller can record the error.
+     */
+    suspend fun uploadEncryptedOnly(
+        accessToken: String,
+        backupFile: File
+    ): String = withContext(Dispatchers.IO) {
+        require(backupFile.exists()) { "Encrypted backup file does not exist." }
+
+        val existingId = findFile(accessToken, BACKUP_FILE_NAME)
+        if (existingId != null) {
+            updateFile(accessToken, existingId, backupFile, "application/octet-stream")
+        } else {
+            createFile(accessToken, BACKUP_FILE_NAME, backupFile, "application/octet-stream")
+        }
+    }
+
 }
 
 sealed class DriveBackupUploadResult {

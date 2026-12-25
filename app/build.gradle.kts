@@ -126,6 +126,9 @@ dependencies {
     //NLLB
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
+    //Backup
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -244,6 +247,25 @@ val deployNllbModels = tasks.register("deployNllbModels") {
                     "Could not create NLLB directory on $serial: $mkdirOutput"
                 )
             }
+
+
+            // Ensure the app can access all ADB-created model directories.
+            val (chmodCode, chmodOutput) = runAdb(
+                "-s", serial,
+                "shell", "chmod", "755",
+                "/sdcard/Android/data/com.example.evoke/files/models",
+                "/sdcard/Android/data/com.example.evoke/files/models/nllb",
+                remoteDir
+            )
+
+            if (chmodCode != 0) {
+                throw GradleException(
+                    "Could not set NLLB directory permissions on $serial: $chmodOutput"
+                )
+            }
+
+            println("NLLB directory permissions configured.")
+
 
             // Transfer only missing or outdated models.
             for (model in modelFiles) {

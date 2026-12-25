@@ -208,4 +208,16 @@ class BackupKeyManager(
 
         return keyGenerator.generateKey()
     }
+
+    fun deleteBackupKey() {
+        preferences.edit()
+            .remove(ENCRYPTED_BACKUP_KEY)
+            .remove(BACKUP_KEY_IV)
+            .commit()
+
+        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        if (keyStore.containsAlias(MASTER_KEY_ALIAS)) {
+            keyStore.deleteEntry(MASTER_KEY_ALIAS)
+        }
+    }
 }

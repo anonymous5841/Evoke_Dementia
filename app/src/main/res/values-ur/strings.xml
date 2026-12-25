@@ -385,6 +385,20 @@
     <string name="register_no_face">چہرے کی تصویر نہیں ملی۔ براہ کرم دوبارہ تصویر لیں۔</string>
     <string name="register_need_location_or_conversation">محفوظ کرنے سے پہلے براہ کرم مقام شامل کریں یا گفتگو ریکارڈ کریں۔</string>
     <string name="register_failed">اس شخص کو محفوظ نہیں کیا جا سکا: %1$s</string>
+    <string name="cb_auto_on">خودکار بیک اپ فعال ہے۔</string>
+    <string name="cb_auto_settings_title">خودکار بیک اپ</string>
+    <string name="cb_frequency">کتنی بار</string>
+    <string name="cb_daily">روزانہ</string>
+    <string name="cb_weekly">ہفتہ وار</string>
+    <string name="cb_wifi_only">صرف وائی فائی پر بیک اپ بنائیں</string>
+    <string name="cb_never">کبھی نہیں</string>
+    <string name="cb_last_backup">آخری بیک اپ: %1$s</string>
+    <string name="cb_last_error">آخری مسئلہ: %1$s</string>
+    <string name="cb_repeated_failures">خودکار بیک اپ کئی بار ناکام ہو چکا ہے: %1$s براہ کرم اپنا انٹرنیٹ کنکشن چیک کریں یا دستی طور پر بیک اپ بنائیں۔</string>
+    <string name="cb_manual_first">پہلے دستی طور پر بیک اپ بنائیں۔ اس کے بعد خودکار بیک اپ شروع ہو جائے گا۔</string>
+    <string name="cb_backup_busy">ایک اور بیک اپ پہلے سے جاری ہے۔ براہ کرم کچھ دیر بعد دوبارہ کوشش کریں۔</string>
+    <string name="cb_pending_progress">ریکارڈنگ %1$d از %2$d محفوظ کی جا رہی ہے</string>
+    <string name="cb_pending_failed">آپ کی زیرِ انتظار ریکارڈنگز محفوظ نہیں کی جا سکیں، اس لیے بیک اپ شروع نہیں کیا گیا۔ %1$s</string>
 
     <!-- [MEMORIES SCREEN] -->
 
@@ -407,6 +421,10 @@
     <string name="memories_note_saved">آپ کی یادوں کی کتاب میں محفوظ ہو گیا</string>
 
     <string name="memories_scene_description">کتاب کے اوپر شیلف پر رکھے مرتبان جن میں جگنو ہیں</string>
+    <string name="memories_stop">روکیں</string>
+    <string name="memories_auto_save">تمام یادیں خودکار طور پر محفوظ کریں</string>
+    <string name="memories_keep_screen_open">براہ کرم اپنی یادیں محفوظ ہونے تک اس اسکرین کو کھلا رکھیں۔ اس میں صرف چند سیکنڈ لگیں گے۔</string>
+
 
     <plurals name="memories_jars_waiting">
         <item quantity="one">%d مرتبان انتظار میں ہے</item>

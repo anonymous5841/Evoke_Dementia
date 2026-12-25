@@ -3,6 +3,7 @@ package com.example.evoke.database.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.example.evoke.BuildConfig
 import com.example.evoke.database.AppDatabase
 import com.example.evoke.database.repository.EmergencyContactRepository
 import com.example.evoke.database.repository.LocationRepository
@@ -12,6 +13,7 @@ import com.example.evoke.database.repository.UserRepository
 import com.example.evoke.storage.AudioStorage
 import com.example.evoke.storage.PersonImageStorage
 import com.example.evoke.ui.projectviewmodel.MemoriesViewModel
+import com.example.evoke.transcription.PendingConversationProcessor
 
 class AppViewModelFactory(
     private val db: AppDatabase,
@@ -80,16 +82,13 @@ class AppViewModelFactory(
                     locationRepository
                 )
 
-            modelClass.isAssignableFrom(
-                RecognitionViewModel::class.java
-            ) ->
-                RecognitionViewModel(
-                    recognitionRepository
+            modelClass.isAssignableFrom(MemoriesViewModel::class.java) ->
+                MemoriesViewModel(
+                    recognitionRepository,
+                    PendingConversationProcessor(recognitionRepository, audioStorage)
                 )
-            modelClass.isAssignableFrom(
-                MemoriesViewModel::class.java
-            ) ->
-                MemoriesViewModel(recognitionRepository)
+            modelClass.isAssignableFrom(RecognitionViewModel::class.java) ->
+                RecognitionViewModel(recognitionRepository)
             else ->
                 throw IllegalArgumentException(
                     "Unknown ViewModel class: ${modelClass.name}"

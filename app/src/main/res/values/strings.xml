@@ -348,6 +348,21 @@
     <string name="cb_creating_backup">Creating Backup...</string>
     <string name="cb_back_up_my_data">Back Up My Data</string>
     <string name="cb_optional_info">Cloud backup is optional. Your data will remain on this device if backup is not enabled.</string>
+    <string name="cb_auto_on">Automatic backup is on.</string>
+    <string name="cb_auto_settings_title">Automatic backup</string>
+    <string name="cb_frequency">How often</string>
+    <string name="cb_daily">Daily</string>
+    <string name="cb_weekly">Weekly</string>
+    <string name="cb_wifi_only">Back up on Wi-Fi only</string>
+    <string name="cb_never">Never</string>
+    <string name="cb_last_backup">Last backup: %1$s</string>
+    <string name="cb_last_error">Last problem: %1$s</string>
+    <string name="cb_repeated_failures">Automatic backup has failed several times: %1$s Please check your connection or run a manual backup.</string>
+    <string name="cb_manual_first">Do a manual backup first. Automatic backup starts after that.</string>
+    <string name="cb_backup_busy">Another backup is already running. Please try again in a moment.</string>
+    <string name="cb_pending_progress">Saving recording %1$d of %2$d</string>
+    <string name="cb_pending_failed">Your waiting recordings could not be saved, so the backup was not started. %1$s</string>
+
 
     <!-- [VOICE RECORDER] voice samples + conversation recording -->
     <string name="voice_sample_script_en" translatable="false">Today is a good day. I am sitting with my family and we are talking about our plans for the week. In the morning I like to drink tea and read the newspaper. In the evening we go for a short walk in the park near our home.</string>
@@ -409,6 +424,10 @@
     <string name="memories_note_saved">Saved to your memory book</string>
 
     <string name="memories_scene_description">A shelf of jars holding fireflies above an open book</string>
+
+    <string name="memories_stop">Stop</string>
+    <string name="memories_auto_save">Save all memories automatically</string>
+    <string name="memories_keep_screen_open">Please keep this screen open while your memories are being saved. It only takes a few seconds.</string>
 
     <plurals name="memories_jars_waiting">
         <item quantity="one">%d jar is waiting</item>

@@ -1,6 +1,7 @@
 package com.example.evoke.utils
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 
 object OnboardingManager {
@@ -20,6 +21,13 @@ object OnboardingManager {
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_REGISTERED, value).commit()   // commit = written before it returns
         Log.d("Onboarding", "setRegistered($value) saved = $ok")
+    }
+
+    fun Context.restartApp() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)!!
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        startActivity(intent)
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     fun hasBeenSet(context: Context): Boolean =

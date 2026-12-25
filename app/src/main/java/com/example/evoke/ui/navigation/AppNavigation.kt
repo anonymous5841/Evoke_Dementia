@@ -101,6 +101,9 @@ import androidx.compose.animation.fadeIn
 import kotlinx.coroutines.delay
 import com.example.evoke.utils.OnboardingManager
 import androidx.compose.runtime.produceState
+import com.example.evoke.storage.AppDataManager
+import com.example.evoke.utils.OnboardingManager.restartApp
+
 @SuppressLint("SuspiciousIndentation")
 @Composable
 fun AppNavigation(
@@ -565,14 +568,23 @@ fun AppNavigation(
                     showButton = true,
                     navController = navController,
                     onDismiss = { navController.popBackStack() },
-                    // [ERASE DATA BUTTON] was an empty {} — the button did nothing.
-                    // "Erase Data & Restart?" → clear the whole back stack and
-                    // start again from the splash screen.
                     onButtonClick = {
-                        OnboardingManager.setRegistered(appContext, false)
-                        navController.navigate("splash") {
-                            popUpTo(navController.graph.id) { inclusive = true }
-                            launchSingleTop = true
+                        navController.popBackStack()
+                        scope.launch {
+                            try {
+                                audioPlayer.pause()
+                                AppDataManager(appContext).clearAllLocalData()
+                                appContext.restartApp()   // fresh start: green theme, default language, onboarding
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                Log.e("AppNavigation", "Erase failed", t)
+                                Toast.makeText(
+                                    appContext,
+                                    t.localizedMessage ?: "Erase failed.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                     }
                 )

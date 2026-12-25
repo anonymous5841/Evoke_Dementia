@@ -51,7 +51,18 @@ import android.util.Log
 import com.example.evoke.database.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
+import com.example.evoke.backup.BackupSettingsStore
+import com.example.evoke.backup.BackupSettings
+import com.example.evoke.auth.GoogleDriveTokenProvider
+import com.example.evoke.auth.SilentTokenResult
+import com.example.evoke.backup.AutoBackupScheduler
+import com.example.evoke.backup.AutoBackupFrequency
+import com.example.evoke.backup.BackupGuard
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.foundation.border
+import com.example.evoke.backup.PendingAudioPreparer
+import com.example.evoke.transcription.ProcessStage
+import kotlinx.coroutines.delay
 
 @Composable
 fun CloudBackupScreen(
@@ -62,8 +73,13 @@ fun CloudBackupScreen(
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
 
-    var backupEnabled by remember {
-        mutableStateOf(false)
+    val backupSettingsStore = remember { BackupSettingsStore(context) }
+    val backupSettings by backupSettingsStore.settings
+        .collectAsState(initial = BackupSettings())
+    val backupEnabled = backupSettings.autoEnabled
+
+    LaunchedEffect(backupSettings) {
+        AutoBackupScheduler.apply(context, backupSettings)
     }
 
     var restartRequired by remember { mutableStateOf(false) }
@@ -87,6 +103,26 @@ fun CloudBackupScreen(
     var isBackingUp by remember {
         mutableStateOf(false)
     }
+    var pendingProgress by remember {
+        mutableStateOf<PendingAudioPreparer.Progress?>(null)
+    }
+
+    var loaderStage by remember { mutableStateOf(LoadingStage.GettingReady) }
+
+    LaunchedEffect(pendingProgress?.current, pendingProgress?.stage) {
+        val p = pendingProgress ?: return@LaunchedEffect
+        when (p.stage) {
+            ProcessStage.IDLE -> loaderStage = LoadingStage.GettingReady
+            ProcessStage.WORKING -> {
+                loaderStage = LoadingStage.ClearingSound
+                delay(1500)
+                loaderStage = LoadingStage.WritingDown
+            }
+            ProcessStage.FINISHING,
+            ProcessStage.DONE -> loaderStage = LoadingStage.KeyPoints
+        }
+    }
+
     var isRestoring by remember {
         mutableStateOf(false)
     }
@@ -121,6 +157,21 @@ fun CloudBackupScreen(
 
     val backupPackageManager = remember {
         BackupPackageManager(context)
+    }
+    LaunchedEffect(Unit) {
+        if (!backupSettingsStore.current().driveConnected) return@LaunchedEffect
+        when (val r = GoogleDriveTokenProvider(context).getTokenSilently()) {
+            is SilentTokenResult.Token -> {
+                driveAuthorized = true
+                driveAccessToken = r.value
+            }
+            else -> Unit
+        }
+    }
+
+    // Remember a successful connection (from the button or the silent check).
+    LaunchedEffect(driveAuthorized) {
+        if (driveAuthorized) backupSettingsStore.setDriveConnected(true)
     }
 
     suspend fun refreshDriveToken(): String {
@@ -450,8 +501,33 @@ fun CloudBackupScreen(
 
                                 scope.launch {
 
+                                    if (!BackupGuard.mutex.tryLock()) {
+                                        statusMessage = context.getString(R.string.cb_backup_busy)
+                                        passwordChars.fill('\u0000')
+                                        isBackingUp = false
+                                        return@launch
+                                    }
+
                                     try {
-                                        val freshToken = refreshDriveToken()   // <-- new
+                                        // Finish waiting recordings first, so the backup holds
+                                        // the finished summaries and the pending table is empty.
+                                        try {
+                                            PendingAudioPreparer(context).processAll(pauseMs = 1000) { p ->
+                                                pendingProgress = p
+                                            }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.e("CloudBackup", "Pending audio failed", e)
+                                            statusMessage = context.getString(
+                                                R.string.cb_pending_failed, e.message ?: ""
+                                            )
+                                            return@launch   // the finally below still unlocks
+                                        } finally {
+                                            pendingProgress = null
+                                        }
+
+                                        val freshToken = refreshDriveToken()
 
                                         statusMessage = context.getString(R.string.cb_creating_encrypted)
 
@@ -487,6 +563,7 @@ fun CloudBackupScreen(
                                                         context.getString(R.string.cb_backup_completed)
 
                                                     Log.d("CloudBackup", "Backup completed")
+                                                    backupSettingsStore.onManualBackupSuccess()
                                                     showPasswordDialog = false
                                                 }
 
@@ -525,6 +602,8 @@ fun CloudBackupScreen(
                                             context.getString(R.string.cb_backup_creation_failed_detail, e.message ?: "")
 
                                     } finally {
+
+                                        BackupGuard.mutex.unlock()
 
                                         passwordChars.fill('\u0000')
 
@@ -769,7 +848,15 @@ fun CloudBackupScreen(
 
                             var restoreDirectory: File? = null
 
+                            if (!BackupGuard.mutex.tryLock()) {
+                                statusMessage = context.getString(R.string.cb_backup_busy)
+                                passwordChars.fill('\u0000')
+                                isRestoring = false
+                                return@launch
+                            }
+
                             try {
+
                                 val freshToken = refreshDriveToken()   // <-- new
 
                                 statusMessage =
@@ -815,6 +902,16 @@ fun CloudBackupScreen(
                                         statusMessage = context.getString(R.string.cb_data_restored)
 
                                         Log.d("CloudBackup", "Restore completed")
+                                        backupSettingsStore.onRestoreCompleted()
+                                        runCatching {
+                                            androidx.credentials.CredentialManager.create(context)
+                                                .clearCredentialState(
+                                                    androidx.credentials.ClearCredentialStateRequest()
+                                                )
+                                        }
+                                        googleAccount = null
+                                        driveAuthorized = false
+                                        driveAccessToken = null
 
                                         showRestorePasswordDialog = false
                                         restartRequired = true
@@ -843,6 +940,8 @@ fun CloudBackupScreen(
                                 }
 
                             } finally {
+
+                                BackupGuard.mutex.unlock()
 
                                 passwordChars.fill('\u0000')
 
@@ -888,6 +987,23 @@ fun CloudBackupScreen(
     }
 
     } // AppLanguageDirection (dialogs)
+
+    pendingProgress?.let { p ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            LoadingScreen(
+                stage = loaderStage,
+                label = context.getString(R.string.cb_pending_progress, p.current, p.total)
+            )
+        }
+    }
+
     Scaffold(
         containerColor = colors.background
     ) { innerPadding ->
@@ -1088,11 +1204,11 @@ fun CloudBackupScreen(
 
                             Switch(
                                 checked = backupEnabled,
-                                onCheckedChange = {
-
-                                    backupEnabled = it
-
-                                    if (!it) {
+                                onCheckedChange = { on ->
+                                    scope.launch {
+                                        backupSettingsStore.setAutoEnabled(on)
+                                    }
+                                    if (!on) {
                                         statusMessage = null
                                     }
                                 },
@@ -1230,6 +1346,9 @@ fun CloudBackupScreen(
                                     when {
                                         googleAccount != null ->
                                             context.getString(R.string.cb_connected_to, googleAccount?.displayName ?: context.getString(R.string.cb_your_google_account))
+
+                                        driveAuthorized ->
+                                            context.getString(R.string.cb_status_drive_connected)
 
                                         backupEnabled ->
                                             context.getString(R.string.cb_connect_account_prompt)
@@ -1423,7 +1542,19 @@ fun CloudBackupScreen(
                             // BACKUP BUTTON
                             // =================================================
 
-                            if (driveAuthorized) {
+                            if (backupEnabled && driveAuthorized) {
+
+                                Spacer(
+                                    modifier = Modifier.height(12.dp)
+                                )
+
+                                BackupNoticeBanner(
+                                    text = if (backupSettings.metadataInDrive)
+                                        context.getString(R.string.cb_auto_on)
+                                    else
+                                        context.getString(R.string.cb_manual_first),
+                                    isActive = backupSettings.metadataInDrive
+                                )
 
                                 Spacer(
                                     modifier = Modifier.height(12.dp)
@@ -1512,27 +1643,30 @@ fun CloudBackupScreen(
                                     )
                                 }
                             }
-
                             // =================================================
                             // STATUS MESSAGE
                             // =================================================
 
-                            if (statusMessage != null) {
+                            val shownMessage = statusMessage ?: backupSettings.lastError?.let { error ->
+                                if (backupSettings.consecutiveFailures >= 3)
+                                    context.getString(R.string.cb_repeated_failures, error)
+                                else error
+                            }
+
+                            if (shownMessage != null) {
 
                                 Spacer(
                                     modifier = Modifier.height(10.dp)
                                 )
 
                                 Text(
-                                    text = statusMessage!!,
-                                    color =
-                                        if (driveAuthorized)
-                                            colors.pagesText
-                                        else
-                                            colors.pagesText.copy(alpha = 0.8f),
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    fontFamily = OutfitFont
+                                    text = shownMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 14.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = OutfitFont,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1542,10 +1676,18 @@ fun CloudBackupScreen(
                         modifier = Modifier.height(16.dp)
                     )
 
+                    if (backupEnabled && backupSettings.metadataInDrive) {
+                        AutoBackupSettingsCard(
+                            settings = backupSettings,
+                            onFrequency = { f -> scope.launch { backupSettingsStore.setFrequency(f) } },
+                            onWifiOnly = { v -> scope.launch { backupSettingsStore.setWifiOnly(v) } }
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     // =====================================================
                     // INFORMATION
                     // =====================================================
-
                     Text(
                         text =
                             context.getString(R.string.cb_optional_info),
@@ -1657,6 +1799,148 @@ private fun BackupSecurityItem(
     }
 }
 
+@Composable
+private fun BackupNoticeBanner(
+    text: String,
+    isActive: Boolean
+) {
+    val colors = AppTheme.colors
+    val icon = if (isActive) Icons.Default.CloudDone else Icons.Default.Info
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = colors.pagesText.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .border(
+                width = 1.dp,
+                color = colors.pagesText.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.pagesText,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = text,
+            color = colors.pagesText,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = OutfitFont
+        )
+    }
+}
+
+@Composable
+private fun AutoBackupSettingsCard(
+    settings: BackupSettings,
+    onFrequency: (AutoBackupFrequency) -> Unit,
+    onWifiOnly: (Boolean) -> Unit
+) {
+    val colors = AppTheme.colors
+    val context = LocalContext.current
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.textfield),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+
+            Text(
+                text = context.getString(R.string.cb_auto_settings_title),
+                color = colors.pagesText,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = OutfitFont
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            // Frequency
+            Text(
+                text = context.getString(R.string.cb_frequency),
+                color = colors.pagesText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = OutfitFont
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    AutoBackupFrequency.DAILY to R.string.cb_daily,
+                    AutoBackupFrequency.WEEKLY to R.string.cb_weekly
+                ).forEach { (freq, label) ->
+                    val selected = settings.frequency == freq
+                    Button(
+                        onClick = { onFrequency(freq) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selected) colors.pagesText else colors.background,
+                            contentColor = if (selected) colors.iconSelected else colors.pagesText
+                        ),
+                        border = if (selected) null else BorderStroke(1.dp, colors.pagesText)
+                    ) {
+                        Text(context.getString(label), fontFamily = OutfitFont)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Wi-Fi only
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = context.getString(R.string.cb_wifi_only),
+                    color = colors.pagesText,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = OutfitFont,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = settings.wifiOnly,
+                    onCheckedChange = onWifiOnly,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.iconSelected,
+                        checkedTrackColor = colors.toggleColor,
+                        uncheckedThumbColor = colors.textfield,
+                        uncheckedTrackColor = colors.selectedFieldOutline
+                    )
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Last backup
+            val lastText = if (settings.lastBackupTime == 0L)
+                context.getString(R.string.cb_never)
+            else
+                java.text.DateFormat.getDateTimeInstance(
+                    java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT
+                ).format(java.util.Date(settings.lastBackupTime))
+
+            Text(
+                text = context.getString(R.string.cb_last_backup, lastText),
+                color = colors.textFieldHint,
+                fontSize = 13.sp,
+                fontFamily = OutfitFont
+            )
+
+            }
+        }
+    }
 @Composable
 private fun backupFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = AppTheme.colors.selectedFieldOutline,

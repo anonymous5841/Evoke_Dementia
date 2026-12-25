@@ -2,90 +2,123 @@ package com.example.evoke.ui.projectviewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.evoke.database.repository.RecognitionRepository   // adjust to your package
+import com.example.evoke.database.repository.RecognitionRepository
+import com.example.evoke.transcription.PendingConversationProcessor
+import com.example.evoke.transcription.ProcessStage
 import com.example.evoke.ui.MEMORY_SHELF_SIZE
 import com.example.evoke.ui.MemoriesUiState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Backs the "Waiting Conversations" screen.
- *
- * - [state].pendingCount is the real size of the pending table (not capped; the screen caps the jars).
- * - [clearShelf] removes pending conversations ONE AT A TIME, oldest first. For each one it deletes
- *   the audio file stored at PendingConversation.audioPath and the pending row, then waits for the
- *   screen to finish the lid / fireflies / book animation before touching the next one.
- */
 class MemoriesViewModel(
     private val repository: RecognitionRepository,
+    private val processor: PendingConversationProcessor,
 ) : ViewModel() {
 
-    private val count = MutableStateFlow(0)
-    private val saving = MutableStateFlow(false)
+    private val _state = MutableStateFlow(MemoriesUiState())
+    val state: StateFlow<MemoriesUiState> = _state.asStateFlow()
 
-    val state: StateFlow<MemoriesUiState> =
-        combine(count, saving) { c, s -> MemoriesUiState(pendingCount = c, isSaving = s) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MemoriesUiState())
+    private var job: Job? = null
 
-    /** Fires each time the screen reports a finished release animation. Conflated: never blocks the UI. */
-    private val releaseDone = Channel<Unit>(Channel.CONFLATED)
+    // Completed by the screen when the book has re-opened (the animation of one jar is over).
+    private var animationDone: CompletableDeferred<Unit>? = null
 
-    init {
-        refresh()
-    }
+    init { refresh() }
 
-    /** Re-reads the pending table size. Call again if a recording is queued while this screen is open. */
+    /** Re-reads the number of waiting conversations from the database. */
     fun refresh() {
-        if (saving.value) return
-        viewModelScope.launch { count.value = repository.getPendingConversationCount() }
-    }
-
-    /** Called by the screen when a jar has finished emptying and the book has reopened. */
-    fun onReleaseFinished() {
-        releaseDone.trySend(Unit)
-    }
-
-    fun clearShelf() {
-        if (saving.value) return
-        saving.value = true
         viewModelScope.launch {
-            try {
-                while (true) {
-                    val oldest = repository.getOldestPending() ?: break
-                    val before = repository.getPendingConversationCount()
-
-                    releaseDone.tryReceive()                       // drop any stale signal
-                    repository.discardPending(oldest.pendingId)    // deletes the row, then the audio file
-
-                    val after = repository.getPendingConversationCount()
-                    if (after >= before) break                     // nothing was removed: avoid looping forever
-                    count.value = after
-
-                    // The jars only change while the pending count is within the shelf size.
-                    val jarsChanged = minOf(before, MEMORY_SHELF_SIZE) != minOf(after, MEMORY_SHELF_SIZE)
-                    if (jarsChanged) {
-                        withTimeoutOrNull(RELEASE_TIMEOUT_MS) { releaseDone.receive() }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Leave whatever is left on the shelf; the button becomes available again.
-            } finally {
-                count.value = runCatching { repository.getPendingConversationCount() }.getOrDefault(count.value)
-                saving.value = false
-            }
+            val count = repository.getPendingConversationCount().coerceIn(0, MEMORY_SHELF_SIZE)
+            _state.update { it.copy(pendingCount = count) }
+            if (_state.value.autoSave && job?.isActive != true && count > 0) start(all = true)
         }
     }
 
-    private companion object {
-        const val RELEASE_TIMEOUT_MS = 12_000L   // safety net if the screen is not visible
+    /** Button: process ONE conversation (the oldest). */
+    fun clearShelf() = start(all = false)
+
+    /** Button while it shows "Stop": cancel; the open DB transaction (if any) rolls back. */
+    fun stop() {
+        _state.update { it.copy(autoSave = false) }
+        job?.cancel()
+    }
+
+    /** Tick box: process every waiting conversation, one after the other. */
+    fun setAutoSave(enabled: Boolean) {
+        _state.update { it.copy(autoSave = enabled) }
+        if (enabled) start(all = true)
+    }
+
+    /** Called when internet comes back, so a ticked box continues after a connection error. */
+    fun resumeAutoIfNeeded() {
+        if (_state.value.autoSave && job?.isActive != true && _state.value.pendingCount > 0) start(all = true)
+    }
+
+    /** Screen -> "the jar animation (lid, fireflies, book close + reopen) has finished". */
+    fun onReleaseFinished() {
+        animationDone?.complete(Unit)
+    }
+
+    private fun start(all: Boolean) {
+        if (job?.isActive == true) return
+        job = viewModelScope.launch {
+            if (!com.example.evoke.transcription.PendingProcessingGuard.mutex.tryLock()) {
+                _state.update { it.copy(error = "Recordings are being saved for a backup. Please try again in a moment.") }
+                return@launch
+            }
+            try {
+                do {
+                    _state.update { it.copy(isSaving = true, stage = ProcessStage.WORKING, error = null) }
+
+                    val wait = CompletableDeferred<Unit>()
+                    animationDone = wait
+
+                    val result = processor.processOldest { stage ->
+                        // DONE is published below together with the new count
+                        if (stage != ProcessStage.DONE) _state.update { it.copy(stage = stage) }
+                    }
+                    val count = repository.getPendingConversationCount().coerceIn(0, MEMORY_SHELF_SIZE)
+
+                    when (result) {
+                        is PendingConversationProcessor.Result.Completed -> {
+                            _state.update { it.copy(pendingCount = count, stage = ProcessStage.DONE) }
+                            // keep isSaving = true until the book has re-opened (timeout in case the screen is paused)
+                            withTimeoutOrNull(10_000) { wait.await() }
+                        }
+                        is PendingConversationProcessor.Result.Discarded -> {
+                            _state.update { it.copy(pendingCount = count, stage = ProcessStage.IDLE, error = result.reason) }
+                        }
+                        PendingConversationProcessor.Result.NothingToDo -> {
+                            _state.update { it.copy(pendingCount = count, stage = ProcessStage.IDLE) }
+                            break
+                        }
+                    }
+                } while (all && _state.value.pendingCount > 0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: e.javaClass.simpleName) }
+            } finally {
+                animationDone = null
+                _state.update { it.copy(isSaving = false, stage = ProcessStage.IDLE) }
+                // re-sync the count (e.g. after a Stop)
+                withContext(NonCancellable) {
+                    runCatching {
+                        val count = repository.getPendingConversationCount().coerceIn(0, MEMORY_SHELF_SIZE)
+                        _state.update { it.copy(pendingCount = count) }
+                    }
+                }
+                com.example.evoke.transcription.PendingProcessingGuard.mutex.unlock()
+            }
+        }
     }
 }

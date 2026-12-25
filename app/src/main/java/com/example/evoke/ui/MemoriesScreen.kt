@@ -3,12 +3,17 @@ package com.example.evoke.ui
 // "My memories" screen: a shelf of five jars of fireflies above a V-shaped memory book.
 //
 // How it works
-//  - The backend owns the truth. The screen only receives `pendingCount` (memories waiting, 0..5)
-//    and `isSaving`. Jar i is full while i < pendingCount, so the shelf fills left to right and
-//    empties right to left on its own: when the count drops, the rightmost full jar is released;
-//    when it rises, the leftmost empty jar fills.
-//  - Releasing a jar: lid tips off, fireflies roam, fly into the book, the book closes at 12 o'clock
-//    with a haze of light and opens again. Releases are queued one at a time.
+//  - The backend owns the truth. The screen receives `pendingCount` (memories waiting, 0..5),
+//    `stage` (what the processor is doing) and `isSaving`.
+//  - Pressing the button processes ONE memory (the oldest). The rightmost full jar is released:
+//        stage WORKING    lid tips off, fireflies come out and keep wandering
+//                         (audio -> transcript -> saved + audio deleted, summary fetched)
+//        stage FINISHING  transcript saved and summary received: fireflies fly into the book,
+//                         the book closes and glows
+//        stage DONE       the summary is saved, the book re-opens, the button works again
+//  - While it is running the button says "Stop". Stopping rolls back (each DB step is a transaction)
+//    and the fireflies fly back into their jar.
+//  - The tick box "save all" processes every waiting memory one after the other with the same animation.
 //  - Online state is read from ConnectivityManager (needs ACCESS_NETWORK_STATE in the manifest).
 //
 // Dependencies: androidx.lifecycle:lifecycle-runtime-compose, kotlinx-coroutines-android.
@@ -21,9 +26,12 @@ import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +44,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +90,7 @@ import com.example.evoke.R
 import com.example.evoke.ui.projectviewmodel.MemoriesViewModel
 import com.example.evoke.ui.theme.AppColors
 import com.example.evoke.ui.theme.AppTheme
+import com.example.evoke.transcription.ProcessStage
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -103,8 +114,14 @@ const val MEMORY_SHELF_SIZE = 5
 data class MemoriesUiState(
     /** Memories waiting on the backend, clamped to 0..MEMORY_SHELF_SIZE. */
     val pendingCount: Int = 0,
-    /** True while the backend is saving (uploading, transcribing, summarising). */
+    /** True from the moment processing starts until the book has re-opened. */
     val isSaving: Boolean = false,
+    /** Which part of the processing is running (drives the animation). */
+    val stage: ProcessStage = ProcessStage.IDLE,
+    /** Tick box: process every waiting memory automatically. */
+    val autoSave: Boolean = false,
+    /** Last error message (no internet, Groq error...), shown under the button. */
+    val error: String? = null,
 )
 
 // ── Screen ───────────────────────────────────────────────────────────────────────────────────
@@ -116,11 +133,17 @@ fun MemoriesScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isOnline by rememberIsOnline()
+
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(isOnline) { if (isOnline) viewModel.resumeAutoIfNeeded() }
+
     MemoriesContent(
         state = state,
         isOnline = isOnline,
         onBack = onBack,
         onClearShelf = viewModel::clearShelf,
+        onStop = viewModel::stop,
+        onAutoSaveChange = viewModel::setAutoSave,
         onReleaseFinished = viewModel::onReleaseFinished,
     )
 }
@@ -131,6 +154,8 @@ fun MemoriesContent(
     isOnline: Boolean,
     onBack: () -> Unit,
     onClearShelf: () -> Unit,
+    onStop: () -> Unit = {},
+    onAutoSaveChange: (Boolean) -> Unit = {},
     /** Called each time a jar has finished its release (lid, fireflies, book close and reopen). */
     onReleaseFinished: () -> Unit = {},
 ) {
@@ -147,6 +172,7 @@ fun MemoriesContent(
         animator.targetCount = pending
         animator.calm = !isOnline
         animator.working = state.isSaving
+        animator.stage = state.stage
         animator.onReleaseFinished = onReleaseFinished
     }
 
@@ -178,7 +204,7 @@ fun MemoriesContent(
         state.isSaving -> {
             title = stringResource(R.string.memories_saving)
             sub = stringResource(R.string.memories_keep_app_open)
-            button = stringResource(R.string.memories_clearing)
+            button = stringResource(R.string.memories_stop)
         }
         offlineWithMemories -> {
             title = stringResource(R.string.memories_offline_title)
@@ -202,13 +228,14 @@ fun MemoriesContent(
         }
     }
     val note = when {
+        state.error != null -> state.error
         !isOnline -> stringResource(R.string.memories_note_offline)
         pending == 0 && !state.isSaving -> stringResource(R.string.memories_note_saved)
         else -> stringResource(R.string.memories_note_online)
     }
     val buttonLabel = if (offline) stringResource(R.string.memories_waiting_internet) else button
-    // Disabled when there is no internet, nothing is waiting, or a clear-out is already running.
-    val buttonEnabled = isOnline && state.pendingCount > 0 && !state.isSaving
+    // While processing the button is the Stop button, so it stays enabled.
+    val buttonEnabled = state.isSaving || (isOnline && state.pendingCount > 0)
     val emptyJars = MEMORY_SHELF_SIZE - shown
     val caption = if (emptyJars == 0) stringResource(R.string.memories_shelf_full)
     else pluralStringResource(R.plurals.memories_empty_jars, emptyJars, emptyJars)
@@ -264,14 +291,61 @@ fun MemoriesContent(
                 )
                 Spacer(Modifier.height(12.dp))
 
+                // Banner while saving. The space is always reserved so nothing below it jumps.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.isSaving) {
+                        Text(
+                            text = stringResource(R.string.memories_keep_screen_open),
+                            color = colors.pagesText,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.boxInner, RoundedCornerShape(16.dp))
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = bottomPadding + 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // Tick box: process every waiting memory without pressing the button each time.
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onAutoSaveChange(!state.autoSave) }
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Checkbox(
+                            checked = state.autoSave,
+                            onCheckedChange = onAutoSaveChange,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = colors.headerButton,
+                                checkmarkColor = colors.headerButtonText,
+                                uncheckedColor = colors.pagesText,
+                            ),
+                        )
+                        Text(
+                            text = stringResource(R.string.memories_auto_save),
+                            color = colors.pagesText,
+                            fontSize = 14.sp,
+                        )
+                    }
                     Button(
-                        onClick = onClearShelf,
+                        onClick = if (state.isSaving) onStop else onClearShelf,
                         enabled = buttonEnabled,
                         shape = RoundedCornerShape(28.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -427,7 +501,8 @@ private val StrokeThread by lazy {
 
 // ── Animation state (plain Kotlin, no allocations per frame) ─────────────────────────────────
 
-private enum class FireflyState { JAR, WAIT, OUT, ROAM, IN, GONE }
+// HOLD = reduced-motion version of ROAM: the firefly waits where it is until the summary is ready.
+private enum class FireflyState { JAR, WAIT, OUT, ROAM, HOLD, IN, GONE }
 
 private class Firefly(val jar: Int, val homeX: Float, val homeY: Float, val phase: Float) {
     var state = FireflyState.JAR
@@ -443,6 +518,8 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
     var calm = false           // offline: fireflies drift slowly
     var working = false        // saving: fireflies glow a little faster while the backend is busy
     var targetCount = initial
+    /** Set from the UI state every recomposition; this is what starts / continues / aborts a release. */
+    var stage = ProcessStage.IDLE
     var shown = initial
         private set
     var onShownChanged: ((Int) -> Unit)? = null
@@ -462,6 +539,9 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
     val flies = Array(JARS * 3) { Firefly(it / 3, HOME_X[it % 3], HOME_Y[it % 3], rng.nextFloat() * 6.28f) }
 
     private var releaseJar = -1
+    private var running = false     // a release is playing (from lid-off until the book has re-opened)
+    private var committed = false   // transcript saved + summary received: fireflies may fly into the book
+    private var aborted = false     // the run was stopped / failed: the book re-opens silently
     private var awake = false
     var awakeT = 0f; private set
     private var glowFlash = 0f
@@ -469,7 +549,7 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
     private var hazeTarget = 0f
     var pulse = 0f; private set
     private var kick = 0f
-    private var bookPhase = 0   // 0 open, 1 closing, 2 shut, 3 opening
+    private var bookPhase = 0   // 0 open, 1 closing, 2 shut (held until the DB is done), 3 opening
     private var bookT0 = 0.0
     private var closeAt = -1.0
     var th = TH_OPEN; private set
@@ -486,7 +566,8 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
 
     val isAnimating: Boolean
         get() {
-            if (releaseJar != -1 || shown != targetCount) return true
+            if (releaseJar != -1 || running || shown != targetCount) return true
+            if (stage == ProcessStage.WORKING || stage == ProcessStage.FINISHING) return true
             if (awakeT > 0.01f || hazeV > 0.01f || glowFlash > 0.01f) return true
             for (i in 0 until JARS) {
                 if (abs(fill[i] - fillTarget[i]) > 0.01f || abs(lid[i] - lidTarget[i]) > 0.01f) return true
@@ -516,8 +597,18 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
 
     // Jars are always contiguous from the left: jar i is full while i < count.
     private fun reconcile() {
-        if (releaseJar != -1) return
-        if (shown > targetCount) startRelease(shown - 1)             // empty right to left
+        // The processor stopped or failed before the summary was ready: put the fireflies back.
+        if (running && stage == ProcessStage.IDLE) abort()
+
+        // Processing started: release the rightmost full jar. The fireflies wander until `committed`.
+        val active = stage == ProcessStage.WORKING || stage == ProcessStage.FINISHING
+        if (active && !running && releaseJar == -1 && shown > 0) startRelease(shown - 1)
+
+        // Summary received + saved: the fireflies may fly into the book now.
+        if (running && (stage == ProcessStage.FINISHING || stage == ProcessStage.DONE)) committed = true
+
+        if (releaseJar != -1) return                                 // the release owns the jars
+        if (shown > targetCount) closeJar(shown - 1)                 // count dropped without a release: just remove
         else if (shown < targetCount && clock >= nextFillAt) {        // fill left to right
             fillJar(shown); nextFillAt = clock + 180.0
         }
@@ -532,6 +623,7 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
 
     private fun startRelease(i: Int) {
         releaseJar = i; left[i] = 0; arrived[i] = 0
+        running = true; committed = false; aborted = false
         openAt[i] = clock + 400.0; awake = true
         for (k in 0 until 3) flies[i * 3 + k].apply { state = FireflyState.WAIT; goAt = openAt[i] + 280.0 + k * 170.0 }
     }
@@ -542,11 +634,33 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
         onShownChanged?.invoke(shown)
     }
 
+    /** Stopped / failed: fireflies go back into the jar, the book (if it already closed) re-opens. */
+    private fun abort() {
+        val j = releaseJar
+        running = false; committed = false; awake = false; closeAt = -1.0
+        if (j != -1) {
+            fillTarget[j] = 1f; lidTarget[j] = 0f; openAt[j] = 0.0
+            for (k in 0 until 3) flies[j * 3 + k].apply { state = FireflyState.JAR; alpha = 0f }
+            shown = j + 1
+            onShownChanged?.invoke(shown)
+        }
+        if (bookPhase == 1 || bookPhase == 2) {
+            aborted = true; bookPhase = 3; bookT0 = clock
+        } else {
+            releaseJar = -1
+        }
+    }
+
     private fun startIn(f: Firefly) {
         f.state = FireflyState.IN; f.t0 = clock; f.duration = if (reduce) 350f else rnd(900f, 1100f)
         f.ax = f.x; f.ay = f.y; f.bx = 170f + rnd(-18f, 18f); f.by = (BOOK_Y - 30f) + rnd(-6f, 6f)
         f.cx = (f.ax + f.bx) / 2f + (if (f.ax < 170f) -1f else 1f) * rnd(30f, 80f)
         f.cy = (f.ay + f.by) / 2f + rnd(-30f, 10f)
+    }
+
+    private fun newWaypoints(f: Firefly) {
+        f.seg = 0
+        for (n in 0 until 2) { f.wx[n] = rnd(24f, 316f); f.wy[n] = rnd(14f, 150f) }
     }
 
     private fun updateFly(f: Firefly, dt: Float) {
@@ -572,14 +686,17 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
                 if (u >= 1f) {
                     left[j]++
                     if (left[j] == 3) closeJar(j)
-                    if (reduce) startIn(f) else {
-                        f.state = FireflyState.ROAM; f.seg = 0
-                        for (n in 0 until 2) { f.wx[n] = rnd(24f, 316f); f.wy[n] = rnd(14f, 150f) }
+                    if (reduce) {
+                        f.state = FireflyState.HOLD
+                    } else {
+                        f.state = FireflyState.ROAM
+                        newWaypoints(f)
                         f.ax = f.x; f.ay = f.y; f.t0 = clock; f.duration = rnd(650f, 900f)
                     }
                 }
             }
             FireflyState.ROAM -> {
+                // Wanders until the transcript is saved and the summary has arrived (committed).
                 val u = ((clock - f.t0) / f.duration).toFloat().coerceIn(0f, 1f); val e = ease(u)
                 val t = clock.toFloat()
                 f.x = mix(f.ax, f.wx[f.seg], e) + sin(t * 0.008f + f.phase) * 3f
@@ -587,8 +704,14 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
                 f.alpha = 1f; f.scale = 1f
                 if (u >= 1f) {
                     f.ax = f.wx[f.seg]; f.ay = f.wy[f.seg]; f.seg++; f.t0 = clock; f.duration = rnd(650f, 900f)
-                    if (f.seg >= 2) startIn(f)
+                    if (committed) startIn(f)
+                    else if (f.seg >= 2) newWaypoints(f)
                 }
+            }
+            FireflyState.HOLD -> {
+                f.alpha = if (reduce) 1f else 0.6f + 0.4f * sin(f.pb + f.phase)
+                f.scale = 1f
+                if (committed) startIn(f)
             }
             FireflyState.IN -> {
                 val u = ((clock - f.t0) / f.duration).toFloat().coerceIn(0f, 1f); val e = ease(u); val m = 1f - e
@@ -613,14 +736,20 @@ private class ShelfAnimator(initial: Int, private val reduce: Boolean) {
                 if (u >= 1f) { bookPhase = 2; bookT0 = clock }
             }
             2 -> {
-                val u = ((clock - bookT0) / 800.0).toFloat().coerceIn(0f, 1f)
-                th = TH_SHUT; tilt = TILT_SHUT; hazeTarget = 1f; pulse = sin(u * PI.toFloat())
-                if (u >= 1f) { bookPhase = 3; bookT0 = clock }
+                // Shut and glowing until the summary is saved and the pending row is removed (stage DONE).
+                val elapsed = (clock - bookT0).toFloat()
+                th = TH_SHUT; tilt = TILT_SHUT; hazeTarget = 1f
+                pulse = 0.5f + 0.5f * sin(elapsed * 0.004f)
+                if (stage == ProcessStage.DONE && elapsed >= 800f) { bookPhase = 3; bookT0 = clock }
             }
             3 -> {
                 val u = ((clock - bookT0) / 700.0).toFloat().coerceIn(0f, 1f); val e = ease(u)
                 th = mix(TH_SHUT, TH_OPEN, e); tilt = mix(TILT_SHUT, 0f, e); hazeTarget = 0f; pulse = 0f
-                if (u >= 1f) { bookPhase = 0; th = TH_OPEN; tilt = 0f; releaseJar = -1; onReleaseFinished?.invoke() }
+                if (u >= 1f) {
+                    bookPhase = 0; th = TH_OPEN; tilt = 0f
+                    releaseJar = -1; running = false; committed = false
+                    if (aborted) aborted = false else onReleaseFinished?.invoke()
+                }
             }
         }
         hazeV = damp(hazeV, hazeTarget, 1f - exp(-dt / 260f))
